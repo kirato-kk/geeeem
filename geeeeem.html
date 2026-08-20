@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2D Runner Game</title>
+  <style>
+    body {
+      text-align: center;
+      background: #111;
+      color: #fff;
+      font-family: sans-serif;
+      margin: 0;
+      padding: 10px;
+    }
+    #game-container {
+      position: relative;
+      display: inline-block;
+    }
+    canvas {
+      background: #222;
+      display: block;
+      margin: 0 auto;
+      border: 2px solid #555;
+      touch-action: manipulation;
+    }
+    .ui-layer {
+      margin-top: 10px;
+    }
+    button {
+      padding: 8px 16px;
+      font-size: 14px;
+      margin: 5px;
+      cursor: pointer;
+      background: #444;
+      color: #fff;
+      border: 1px solid #777;
+      border-radius: 4px;
+    }
+    button:hover { background: #666; }
+    .start-btn {
+      font-size: 18px;
+      padding: 12px 24px;
+      background: #00ffcc;
+      color: #111;
+      font-weight: bold;
+      border: none;
+    }
+    .start-btn:hover { background: #00cca3; }
+    #modal {
+      display: flex;
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0, 0, 0, 0.85);
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Run & Jump Game</h1>
+  <div>ステージ: <span id="stage-num">1</span> / 20</div>
+
+  <div id="game-container">
+    <canvas id="gameCanvas" width="600" height="300"></canvas>
+    
+    <!-- スタート画面 / ゲームオーバー共通モーダル -->
+    <div id="modal">
+      <h2 id="modal-title">RUN & JUMP</h2>
+      <p id="modal-desc">画面タップでジャンプ！2段ジャンプもできるよ</p>
+      <div id="modal-buttons">
+        <button class="start-btn" onclick="startGame()">ゲームスタート</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ui-layer">
+    <button id="pause-btn">一時停止</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const modal = document.getElementById("modal");
+    const modalTitle = document.getElementById("modal-title");
+    const modalDesc = document.getElementById("modal-desc");
+    const modalButtons = document.getElementById("modal-buttons");
+
+    let currentStage = 1;
+    let isPaused = false;
+    let gameOver = false;
+    let gameStarted = false;
+    let scrollSpeed = 4;
+    let distanceTraveled = 0;
+    const stageLength = 2000;
+
+    // ボール（プレイヤー）の設定
+    const player = {
+      x: 80,
+      y: 200,
+      radius: 12,
+      vy: 0,
+      gravity: 0.6,
+      jumpForce: -10,
+      jumpCount: 0,
+      maxJumps: 2,
+      isGrounded: false
+    };
+
+    // 地面（足場）のデータ
+    let platforms = [];
+
+    // ステージごとの足場生成
+    function generateStage(stage) {
+      platforms = [];
+      let x = 0;
+      platforms.push({ x: 0, width: 300 });
+      x = 300;
+
+      const gapMin = 60 + stage * 2;
+      const gapMax = 100 + stage * 3;
+
+      while (x < stageLength) {
+        let platWidth = Math.floor(Math.random() * 200) + 150;
+        let gapWidth = Math.floor(Math.random() * (gapMax - gapMin)) + gapMin;
+        
+        x += gapWidth;
+        platforms.push({ x: x, width: platWidth });
+        x += platWidth;
+      }
+    }
+
+    // タップ操作（ジャンプ）
+    function handleTap(e) {
+      if (!gameStarted || gameOver || isPaused) return;
+      if (e.target.tagName === 'BUTTON') return;
+
+      if (player.jumpCount < player.maxJumps) {
+        player.vy = player.jumpForce;
+        player.jumpCount++;
+        player.isGrounded = false;
+      }
+    }
+
+    window.addEventListener("touchstart", handleTap);
+    window.addEventListener("mousedown", handleTap);
+
+    // 一時停止ボタン
+    document.getElementById("pause-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!gameStarted || gameOver) return;
+      isPaused = !isPaused;
+      document.getElementById("pause-btn").textContent = isPaused ? "再開" : "一時停止";
+      if (!isPaused) requestAnimationFrame(update);
+    });
+
+    // タイトルからゲームスタート
+    function startGame() {
+      gameStarted = true;
+      restartGame(1);
+    }
+
+    // ゲームリセット・再開
+    function restartGame(stage) {
+      currentStage = stage;
+      scrollSpeed = 3 + stage * 0.2;
+      document.getElementById("stage-num").textContent = currentStage;
+      distanceTraveled = 0;
+      
+      player.x = 80;
+      player.y = 100;
+      player.vy = 0;
+      player.jumpCount = 0;
+      
+      gameOver = false;
+      modal.style.display = "none";
+      
+      generateStage(currentStage);
+      requestAnimationFrame(update);
+    }
+
+    // ゲームオーバー画面表示
+    function showGameOver() {
+      gameOver = true;
+      modalTitle.textContent = "GAME OVER";
+      modalDesc.textContent = "穴に落ちてしまった！";
+      modalButtons.innerHTML = `
+        <button onclick="restartGame(${currentStage})">ステージ ${currentStage} からやり直す</button>
+        <button onclick="restartGame(1)">最初から (Stage 1)</button>
+      `;
+      modal.style.display = "flex";
+    }
+
+    // メイン更新ループ
+    function update() {
+      if (!gameStarted || isPaused || gameOver) return;
+
+      distanceTraveled += scrollSpeed;
+
+      player.vy += player.gravity;
+      player.y += player.vy;
+
+      const groundY = 240;
+      player.isGrounded = false;
+
+      for (let plat of platforms) {
+        let screenX = plat.x - distanceTraveled;
+        
+        if (player.x >= screenX && player.x <= screenX + plat.width) {
+          if (player.y + player.radius >= groundY && player.y + player.radius <= groundY + 15 && player.vy >= 0) {
+            player.y = groundY - player.radius;
+            player.vy = 0;
+            player.jumpCount = 0;
+            player.isGrounded = true;
+          }
+        }
+      }
+
+      // 落下判定
+      if (player.y - player.radius > canvas.height) {
+        showGameOver();
+        return;
+      }
+
+      // ステージクリア判定
+      if (distanceTraveled >= stageLength) {
+        if (currentStage < 20) {
+          restartGame(currentStage + 1);
+        } else {
+          alert("全20ステージクリア！おめでとう！");
+          restartGame(1);
+        }
+        return;
+      }
+
+      // 描画
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "#666";
+      for (let plat of platforms) {
+        let screenX = plat.x - distanceTraveled;
+        if (screenX + plat.width > 0 && screenX < canvas.width) {
+          ctx.fillRect(screenX, groundY, plat.width, canvas.height - groundY);
+        }
+      }
+
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#00ffcc";
+      ctx.fill();
+      ctx.closePath();
+
+      requestAnimationFrame(update);
+    }
+
+    // タイトル画面用の初期背景を描画
+    ctx.fillStyle = "#666";
+    ctx.fillRect(0, 240, canvas.width, canvas.height - 240);
+    ctx.beginPath();
+    ctx.arc(player.x, 240 - player.radius, player.radius, 0, Math.PI * 2);
+    ctx.fillStyle = "#00ffcc";
+    ctx.fill();
+    ctx.closePath();
+  </script>
+</body>
+</html>
+
